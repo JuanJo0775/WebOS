@@ -1,122 +1,177 @@
 import React, { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useDragControls } from "framer-motion";
 import "./index.css";
 
-/*
-  WebOS Single-file (App.jsx)
-  - Ventanas movibles, enfoque/z-order gestionado.
-  - Docs con persistencia (localStorage) y export.
-  - Paint con guardado/descarga.
-  - AstroRun con control por teclado SOLO cuando la ventana está enfocada.
-  - Barra de tareas, íconos inline SVG. Tipografía monoespaciada recomendada.
-*/
+/* -------------------- CONSTANTES -------------------- */
+const LS_FILES = "webos_files_v1";
+const LS_ICONS = "webos_icons_v1";
+const LS_THEME = "webos_theme";
 
-/* ---------- Helpers & Storage ---------- */
-const LS_KEY = "webos_files_v1";
-const saveFilesToLS = (files) => localStorage.setItem(LS_KEY, JSON.stringify(files));
-const loadFilesFromLS = () => {
+const load = (k, fallback) => {
   try {
-    return JSON.parse(localStorage.getItem(LS_KEY) || "[]");
-  } catch (e) {
-    return [];
+    return JSON.parse(localStorage.getItem(k) || "null") ?? fallback;
+  } catch {
+    return fallback;
   }
 };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const uid = (pre = "") =>
+  `${pre}${Date.now().toString(36)}${Math.floor(Math.random() * 999).toString(36)}`;
 
-const uid = (pre = "") => `${pre}${Date.now().toString(36)}${Math.floor(Math.random()*999).toString(36)}`;
-
-/* ---------- Main App ---------- */
+/* -------------------- APP -------------------- */
 export default function App() {
-  const [wins, setWins] = useState([]); // array of window objects
-  const [zOrder, setZOrder] = useState([]); // uids in stacking order (last = top)
-  const [files, setFiles] = useState(() => loadFilesFromLS());
+  const [theme, setTheme] = useState(() => load(LS_THEME, "dark"));
+  const [wins, setWins] = useState([]);
+  const [zOrder, setZOrder] = useState([]);
+  const [files, setFiles] = useState(() => load(LS_FILES, []));
+  const [time, setTime] = useState(() => new Date().toLocaleTimeString());
+  const [iconPositions, setIconPositions] = useState(() => {
+    const saved = load(LS_ICONS, {});
+    return Object.keys(saved).length
+      ? saved
+      : {
+          docs: { x: 60, y: 120 },
+          paint: { x: 60, y: 240 },
+          game: { x: 200, y: 120 },
+          browser: { x: 200, y: 240 },
+          explorer: { x: 340, y: 120 },
+        };
+  });
+
+  /* -------------------- EFECTOS -------------------- */
+  useEffect(() => {
+    save(LS_ICONS, iconPositions);
+    save(LS_FILES, files);
+  }, [iconPositions, files]);
 
   useEffect(() => {
-    // initial welcome window
-    openWindow("welcome", {
-      title: "Centro de Control",
-      content: <Welcome />,
-      size: { w: 720, h: 420 },
-    });
-    // eslint-disable-next-line
+    document.documentElement.setAttribute("data-theme", theme);
+    save(LS_THEME, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTime(new Date().toLocaleTimeString()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => saveFilesToLS(files), [files]);
+  useEffect(() => {
+    if (!wins.some(w => w.id === "welcome")) {
+      openWindow("welcome", {
+        title: "Centro de Control",
+        content: <Welcome />,
+        size: { w: 720, h: 420 },
+      });
+    }
+  }, []);
 
-  /* ---------- Welcome window ---------- */
-  function Welcome() {
-    return (
-      <div className="h-full flex flex-col justify-center items-center text-center p-6">
-        <h2 className="text-2xl font-bold mb-4">Bienvenido a WebOS 🚀</h2>
-        <p className="text-white/80 max-w-lg mb-4">
-          Doble clic en los íconos del escritorio para abrir aplicaciones como <b>Docs</b>, <b>Paint</b>, o el juego <b>AstroRun</b>.
-        </p>
-        <p className="text-sm text-white/60">
-          Tus documentos se guardan localmente en el navegador.
-        </p>
-      </div>
-    );
-  }
-
-
-  function openWindow(id, { title, content, size = { w: 720, h: 480 } } = {}) {
-    const winUid = uid(id + "-");
-    const w = {
-      uid: winUid,
+  /* -------------------- FUNCIONES DE VENTANAS -------------------- */
+  const openWindow = (id, { title, content, size = { w: 720, h: 480 } }) => {
+    if (id === "welcome" && wins.some(w => w.id === "welcome")) return;
+    const win = {
+      uid: uid(id + "-"),
       id,
       title,
       content,
-      x: Math.max(20, 60 + Math.random() * 120),
-      y: Math.max(40, 60 + Math.random() * 80),
-      w: size.w,
-      h: size.h,
+      ...size,
+      x: 100 + Math.random() * 100,
+      y: 80 + Math.random() * 100,
       minimized: false,
+      maximized: false,
     };
-    setWins((s) => [...s, w]);
-    setZOrder((z) => [...z, winUid]);
-    return winUid;
-  }
-
-  function closeWindow(winUid) {
-    setWins((s) => s.filter((x) => x.uid !== winUid));
-    setZOrder((z) => z.filter((u) => u !== winUid));
-  }
-
-  function focusWindow(winUid) {
-    setZOrder((z) => {
-      const filtered = z.filter((u) => u !== winUid);
-      return [...filtered, winUid];
-    });
-  }
-
-  function minimizeWindow(winUid) {
-    setWins((s) => s.map((w) => (w.uid === winUid ? { ...w, minimized: true } : w)));
-  }
-
-  function restoreWindow(winUid) {
-    setWins((s) => s.map((w) => (w.uid === winUid ? { ...w, minimized: false } : w)));
-    focusWindow(winUid);
-  }
-
-  // open specific apps
-  const openApp = (key) => {
-    const map = {
-      docs: { title: "Docs - Editor", content: <Docs files={files} setFiles={setFiles} /> , size:{w:820,h:520}},
-      paint: { title: "Paint Pro", content: <Paint /> , size:{w:900,h:600}},
-      game: { title: "AstroRun", content: <AstroRun /> , size:{w:760,h:460}},
-      browser: { title: "Navegador", content: <BrowserSim /> , size:{w:980,h:620}},
-      explorer: { title: "Explorador", content: <FileExplorer /> , size:{w:860,h:520}},
-    };
-    if (map[key]) openWindow(key, map[key]);
+    setWins(s => [...s, win]);
+    setZOrder(z => [...z, win.uid]);
   };
 
+  const closeWindow = uid => {
+    setWins(s => s.filter(w => w.uid !== uid));
+    setZOrder(z => z.filter(x => x !== uid));
+  };
+
+  const focusWindow = uid =>
+    setZOrder(z => [...z.filter(x => x !== uid), uid]);
+
+  const minimizeWindow = uid =>
+    setWins(s => s.map(w => (w.uid === uid ? { ...w, minimized: true } : w)));
+
+  const restoreWindow = uid =>
+    setWins(s =>
+      s.map(w =>
+        w.uid === uid ? { ...w, minimized: false } : w
+      )
+    );
+
+  const toggleMaximize = uid =>
+    setWins(s =>
+      s.map(w => {
+        if (w.uid !== uid) return w;
+        return w.maximized
+          ? { ...w, maximized: false, ...w.prev }
+          : {
+              ...w,
+              prev: { x: w.x, y: w.y, w: w.w, h: w.h },
+              maximized: true,
+              x: 6,
+              y: 6,
+              w: window.innerWidth - 12,
+              h: window.innerHeight - 84,
+            };
+      })
+    );
+
+  const updateGeometry = (uid, g) =>
+    setWins(s =>
+      s.map(w =>
+        w.uid === uid
+          ? { ...w, ...g }
+          : w
+      )
+    );
+
+  /* -------------------- MAPA DE APPS -------------------- */
+  const openApp = key => {
+    const apps = {
+      docs: {
+        title: "Docs - Editor",
+        content: <Docs files={files} setFiles={setFiles} />,
+        size: { w: 820, h: 520 },
+      },
+      paint: { title: "Paint Pro", content: <Paint />, size: { w: 900, h: 600 } },
+      game: { title: "AstroRun", content: <AstroRun />, size: { w: 760, h: 460 } },
+      browser: { title: "Navegador", content: <BrowserSim />, size: { w: 960, h: 600 } },
+      explorer: {
+        title: "Explorador",
+        content: (
+          <FileExplorer
+            files={files}
+            setFiles={setFiles}
+            openImage={f =>
+              openWindow("image", {
+                title: f.name,
+                content: <ImageViewer src={f.dataUrl} name={f.name} />,
+                size: { w: 640, h: 480 },
+              })
+            }
+          />
+        ),
+        size: { w: 860, h: 520 },
+      },
+    };
+    if (apps[key]) openWindow(key, apps[key]);
+  };
+
+  /* -------------------- RENDER -------------------- */
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-gradient-to-br from-[#08102a] via-[#0b1b3a] to-[#22103a] text-white">
+    <div className="relative h-screen w-screen overflow-hidden select-none">
       <BackgroundVisual />
-      <Desktop onOpen={openApp} />
-      {/* Windows */}
-      <div className="absolute inset-0 z-30 pointer-events-none">
-        <AnimatePresence>
-          {wins.map((w) => (
+      <Desktop
+        iconPositions={iconPositions}
+        setIconPositions={setIconPositions}
+        onOpen={openApp}
+      />
+
+      <AnimatePresence>
+        {wins.map(w =>
+          !w.minimized ? (
             <WindowShell
               key={w.uid}
               win={w}
@@ -124,47 +179,59 @@ export default function App() {
               onFocus={() => focusWindow(w.uid)}
               onClose={() => closeWindow(w.uid)}
               onMinimize={() => minimizeWindow(w.uid)}
-              restore={() => restoreWindow(w.uid)}
-              isTop={zOrder[zOrder.length-1] === w.uid}
+              onMaximize={() => toggleMaximize(w.uid)}
+              updateGeometry={g => updateGeometry(w.uid, g)}
+              isTop={zOrder[zOrder.length - 1] === w.uid}
             />
-          ))}
-        </AnimatePresence>
-      </div>
+          ) : null
+        )}
+      </AnimatePresence>
+
       <Taskbar
         windows={wins}
-        zOrder={zOrder}
-        onClickApp={(k) => {
-          if (k === "menu") openWindow("welcome", { title: "Centro de Control", content: <Welcome /> , size:{w:720,h:380} });
-        }}
-        onRestore={(uid) => restoreWindow(uid)}
-        onMinimize={(uid) => minimizeWindow(uid)}
+        theme={theme}
+        time={time}
+        toggleTheme={() => setTheme(t => (t === "dark" ? "light" : "dark"))}
+        onMenu={() =>
+          openWindow("welcome", {
+            title: "Centro de Control",
+            content: <Welcome />,
+            size: { w: 720, h: 380 },
+          })
+        }
+        onRestore={restoreWindow}
       />
     </div>
   );
 }
 
-/* ---------- Visual Background ---------- */
-function BackgroundVisual() {
+/* -------------------- COMPONENTES -------------------- */
+function Welcome() {
   return (
-    <motion.div
-      className="absolute inset-0 -z-20"
-      initial={{ opacity: 0.9 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 1.2 }}
-    >
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-900/20 via-sky-800/10 to-transparent" />
-      <svg className="absolute right-0 bottom-0 opacity-10" width="800" height="600" viewBox="0 0 800 600" fill="none">
-        <defs>
-          <linearGradient id="g1" x1="0" x2="1"><stop offset="0" stopColor="#7c3aed"/><stop offset="1" stopColor="#06b6d4"/></linearGradient>
-        </defs>
-        <circle cx="600" cy="500" r="300" fill="url(#g1)" />
-      </svg>
-    </motion.div>
+    <div className="flex flex-col items-center justify-center h-full text-center space-y-6">
+      <h2 className="text-3xl font-bold text-white/90">✨ Bienvenido a WebOS ✨</h2>
+      <p className="text-white/70 max-w-md leading-relaxed">
+        Entorno web con escritorio, apps integradas, persistencia local y animaciones suaves.
+      </p>
+      <ul className="text-sm text-white/60 space-y-1">
+        <li>🖱️ Doble clic para abrir apps.</li>
+        <li>🪟 Arrastra las ventanas desde su barra.</li>
+        <li>🎨 Paint y Archivos soportan imágenes locales.</li>
+        <li>🌗 Cambia entre modos claro/oscuro.</li>
+      </ul>
+    </div>
   );
 }
 
-/* ---------- Desktop with icons ---------- */
-function Desktop({ onOpen }) {
+/* Fondo dinámico */
+function BackgroundVisual() {
+  return (
+    <motion.div className="absolute inset-0 bg-gradient-to-br from-[#0a0f2d] via-[#151a3a] to-[#2a1040]" />
+  );
+}
+
+/* Escritorio */
+function Desktop({ onOpen, iconPositions, setIconPositions }) {
   const icons = [
     { id: "docs", name: "Docs", glyph: glyphDoc() },
     { id: "paint", name: "Paint", glyph: glyphPaint() },
@@ -172,407 +239,336 @@ function Desktop({ onOpen }) {
     { id: "browser", name: "Navegador", glyph: glyphBrowser() },
     { id: "explorer", name: "Archivos", glyph: glyphFolder() },
   ];
-
   return (
-    <div className="p-8 h-full w-full relative">
-      <h1 className="absolute left-8 top-6 text-2xl font-semibold tracking-tight drop-shadow-lg">WebOS</h1>
-      <div className="absolute bottom-28 left-12 grid grid-cols-4 gap-6">
-        {icons.map((ic) => (
-          <div key={ic.id} onDoubleClick={() => onOpen(ic.id)} className="w-28 text-center cursor-pointer pointer-events-auto select-none">
-            <motion.div whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.98 }} className="mx-auto mb-2 w-20 h-20 rounded-2xl bg-white/6 flex items-center justify-center shadow-md backdrop-blur">
-              {ic.glyph}
-            </motion.div>
-            <div className="text-sm text-white/90">{ic.name}</div>
+    <div className="absolute inset-0">
+      {icons.map(ic => (
+        <motion.div
+          key={ic.id}
+          className="absolute text-center cursor-pointer"
+          style={iconPositions[ic.id]}
+          drag
+          dragMomentum={false}
+          onDragEnd={(e, info) =>
+            setIconPositions(p => ({ ...p, [ic.id]: { x: info.point.x, y: info.point.y } }))
+          }
+          onDoubleClick={() => onOpen(ic.id)}
+          whileTap={{ scale: 0.95 }}
+        >
+          <div className="w-20 h-20 mx-auto rounded-2xl bg-white/10 flex items-center justify-center backdrop-blur">
+            {ic.glyph}
           </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ---------- Window Shell (frame + drag + z-order) ---------- */
-function WindowShell({ win, zIndex, onFocus, onClose, onMinimize, restore, isTop }) {
-  const nodeRef = useRef(null);
-  const [pos, setPos] = useState({ x: win.x, y: win.y });
-  const [size, setSize] = useState({ w: win.w, h: win.h });
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    setPos({ x: win.x, y: win.y });
-    setSize({ w: win.w, h: win.h });
-  }, [win.x, win.y, win.w, win.h]);
-
-  if (win.minimized) return null;
-
-  return (
-    <motion.div
-      ref={nodeRef}
-      className="absolute pointer-events-auto"
-      style={{
-        left: pos.x,
-        top: pos.y,
-        width: size.w,
-        height: size.h,
-        zIndex: 100 + zIndex,
-      }}
-      drag
-      dragMomentum={false}
-      dragElastic={0.08}
-      dragConstraints={{ left: 0, top: 0, right: window.innerWidth - 120, bottom: window.innerHeight - 80 }}
-      onDragStart={() => { setDragging(true); onFocus(); }}
-      onDragEnd={(e, info) => {
-        setDragging(false);
-        setPos((p) => ({ x: Math.max(6, Math.min(info.point.x, window.innerWidth - 60 - size.w)), y: Math.max(6, Math.min(info.point.y, window.innerHeight - 40 - size.h)) }));
-      }}
-      initial={{ opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1, boxShadow: isTop ? "0 20px 40px rgba(0,0,0,0.6)" : "0 8px 20px rgba(0,0,0,0.35)" }}
-      exit={{ opacity: 0, scale: 0.96 }}
-    >
-      <div className={`flex flex-col bg-white/6 backdrop-blur rounded-2xl border border-white/8 overflow-hidden h-full`}>
-        <div onMouseDown={onFocus} className="flex items-center justify-between px-3 py-2 border-b border-white/6">
-          <div className="flex items-center gap-3">
-            <div className="w-2 h-2 rounded-full bg-red-500" />
-            <div className="w-2 h-2 rounded-full bg-yellow-400" />
-            <div className="w-2 h-2 rounded-full bg-green-400" />
-            <div className="ml-2 font-semibold text-sm">{win.title}</div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => onMinimize(win.uid)} className="px-2 py-1 rounded bg-white/8 text-xs">—</button>
-            <button onClick={() => restore && restore(win.uid)} className="px-2 py-1 rounded bg-white/8 text-xs">▢</button>
-            <button onClick={() => onClose(win.uid)} className="px-2 py-1 rounded bg-white/8 text-xs">✕</button>
-          </div>
-        </div>
-        <div className="p-3 h-[calc(100%-48px)] overflow-auto" style={{ fontFamily: 'inherit' }}>
-          {/*
-              We render the content inside a small context so apps can detect focus via isTop prop.
-              To allow apps to know if they're focused, we clone with a prop `__isTop`.
-           */}
-          {React.cloneElement(win.content, { __isTop: isTop, __winUid: win.uid })}
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
-/* ---------- Taskbar ---------- */
-function Taskbar({ windows, zOrder, onClickApp, onRestore, onMinimize }) {
-  return (
-    <div className="absolute left-0 right-0 bottom-0 h-18 flex items-center justify-between px-4 py-3 bg-black/30 backdrop-blur border-t border-white/6 z-40">
-      <div className="flex items-center gap-3">
-        <button onClick={() => onClickApp("menu")} className="px-3 py-2 bg-white/6 rounded-xl">Inicio</button>
-        {windows.map((w) => (
-          <div key={w.uid} className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                // if minimized, restore; else bring to top
-                if (w.minimized) onRestore(w.uid);
-                else onRestore(w.uid); // bring to top
-              }}
-              className="px-3 py-2 rounded bg-white/6 text-sm"
-            >
-              {w.title}
-            </button>
-          </div>
-        ))}
-      </div>
-      <div className="text-sm text-white/70">{new Date().toLocaleTimeString()}</div>
-    </div>
-  );
-}
-
-/* ---------- APPS (Docs, Paint, BrowserSim, FileExplorer, AstroRun) ---------- */
-
-/* ---------- Docs: editor with files persistence ---------- */
-function Docs({ files = [], setFiles, __isTop, __winUid }) {
-  // files is an array of { id, name, html }
-  const [localFiles, setLocalFiles] = useState(files || []);
-  const [activeId, setActiveId] = useState(localFiles[0]?.id || null);
-  const [loading, setLoading] = useState(false);
-  const editorRef = useRef();
-
-  useEffect(() => {
-    setLocalFiles(files || []);
-    setActiveId((f) => f || (files[0]?.id || null));
-  }, [files]);
-
-  useEffect(() => {
-    if (activeId) {
-      const f = localFiles.find((x) => x.id === activeId);
-      if (f && editorRef.current) editorRef.current.innerHTML = f.html;
-    }
-  }, [activeId, localFiles]);
-
-  function createFile() {
-    const f = { id: uid("f-"), name: `Documento-${localFiles.length + 1}.html`, html: "<h2>Documento nuevo</h2><p>Escribe...</p>" };
-    const next = [f, ...localFiles];
-    setLocalFiles(next);
-    setFiles(next);
-    setActiveId(f.id);
-  }
-
-  function saveEditor() {
-    if (!activeId || !editorRef.current) return;
-    const html = editorRef.current.innerHTML;
-    const next = localFiles.map((x) => (x.id === activeId ? { ...x, html } : x));
-    setLocalFiles(next);
-    setFiles(next);
-    alert("Documento guardado localmente.");
-  }
-
-  function exportFile() {
-    const f = localFiles.find((x) => x.id === activeId);
-    if (!f) return;
-    const blob = new Blob([f.html], { type: "text/html" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = f.name;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  function deleteFile(id) {
-    const next = localFiles.filter((x) => x.id !== id);
-    setLocalFiles(next);
-    setFiles(next);
-    if (activeId === id && next[0]) setActiveId(next[0].id);
-  }
-
-  return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-3">
-          <button onClick={createFile} className="px-3 py-1 rounded bg-white/6">Nuevo</button>
-          <button onClick={saveEditor} className="px-3 py-1 rounded bg-white/6">Guardar</button>
-          <button onClick={exportFile} className="px-3 py-1 rounded bg-white/6">Exportar</button>
-        </div>
-        <div className="text-xs text-white/70">Docs (persistencia local)</div>
-      </div>
-
-      <div className="flex gap-4 h-full">
-        <aside className="w-56 p-2 bg-white/4 rounded-lg overflow-auto border border-white/6">
-          {localFiles.length === 0 ? <div className="text-sm text-white/70">No hay archivos</div> : null}
-          <ul className="space-y-2">
-            {localFiles.map((f) => (
-              <li key={f.id} className="flex items-center justify-between">
-                <button onClick={() => setActiveId(f.id)} className={`text-sm text-left truncate pr-2 ${f.id === activeId ? "font-semibold" : "text-white/90"}`}>{f.name}</button>
-                <div className="flex gap-1">
-                  <button onClick={() => deleteFile(f.id)} className="text-xs px-2 rounded bg-white/6">🗑</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </aside>
-
-        <main className="flex-1 flex flex-col">
-          <div className="p-2 bg-white/5 rounded mb-2 text-xs text-white/70">Haz click en el área para editar. Guardar preserva en localStorage.</div>
-          <div ref={editorRef} contentEditable className="flex-1 p-4 rounded bg-white/6 overflow-auto" style={{ minHeight: 240 }} />
-        </main>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- Paint: canvas that saves to localStorage and download ---------- */
-function Paint({ __isTop }) {
-  const canvasRef = useRef();
-  const [tool, setTool] = useState("brush");
-  const [color, setColor] = useState("#ffffff");
-  const [size, setSize] = useState(4);
-
-  useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext("2d");
-    const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const rect = c.getBoundingClientRect();
-      c.width = rect.width * dpr;
-      c.height = rect.height * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
-
-  useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext("2d");
-    let drawing = false;
-    const pos = (e) => {
-      const r = c.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
-    };
-    function down(e) {
-      drawing = true;
-      ctx.beginPath();
-      const p = pos(e);
-      ctx.moveTo(p.x, p.y);
-    }
-    function move(e) {
-      if (!drawing) return;
-      const p = pos(e);
-      ctx.lineTo(p.x, p.y);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = size;
-      ctx.stroke();
-    }
-    function up() { drawing = false; }
-    c.addEventListener("pointerdown", down);
-    c.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    return () => {
-      c.removeEventListener("pointerdown", down);
-      c.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-  }, [color, size]);
-
-  function clear() {
-    const c = canvasRef.current;
-    const ctx = c.getContext("2d");
-    ctx.clearRect(0, 0, c.width, c.height);
-  }
-
-  function download() {
-    const c = canvasRef.current;
-    const url = c.toDataURL("image/png");
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "paint.png";
-    a.click();
-  }
-
-  return (
-    <div className="h-full flex flex-col">
-      <div className="flex items-center gap-3 mb-3">
-        <div>
-          <label className="text-xs mr-2">Color</label>
-          <input type="color" value={color} onChange={(e)=>setColor(e.target.value)} />
-        </div>
-        <div>
-          <label className="text-xs mr-2">Tamaño</label>
-          <input type="range" min="1" max="24" value={size} onChange={(e)=>setSize(e.target.value)} />
-        </div>
-        <button onClick={clear} className="px-3 py-1 rounded bg-white/6">Limpiar</button>
-        <button onClick={download} className="px-3 py-1 rounded bg-white/6">Descargar</button>
-      </div>
-      <div className="flex-1 rounded-lg overflow-hidden border border-white/6">
-        <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />
-      </div>
-    </div>
-  );
-}
-
-/* ---------- BrowserSim ---------- */
-function BrowserSim() {
-  const [url, setUrl] = useState("https://example.local");
-  const [content, setContent] = useState("Contenido simulado. No carga páginas reales.");
-  function go() { setContent(`Simulación: ${url}`); }
-  return (
-    <div className="h-full flex flex-col">
-      <div className="flex gap-2 mb-3">
-        <input className="flex-1 p-2 rounded bg-white/6" value={url} onChange={(e)=>setUrl(e.target.value)} />
-        <button onClick={go} className="px-3 py-1 rounded bg-white/6">Ir</button>
-      </div>
-      <div className="flex-1 p-4 rounded bg-white/5 overflow-auto">{content}</div>
-    </div>
-  );
-}
-
-/* ---------- FileExplorer ---------- */
-function FileExplorer() {
-  const items = ["Documento.md", "Imagen.png", "Notas.txt"];
-  return (
-    <div className="h-full grid grid-cols-3 gap-4">
-      {items.map((it) => (
-        <div key={it} className="p-4 rounded bg-white/6 border border-white/8">{it}</div>
+          <div className="mt-2 text-white/90 text-sm">{ic.name}</div>
+        </motion.div>
       ))}
     </div>
   );
 }
 
-/* ---------- AstroRun: arcade, keyboard active only when focused ---------- */
-function AstroRun({ __isTop }) {
-  const [running, setRunning] = useState(false);
-  const [playerY, setPlayerY] = useState(120);
-  const [obs, setObs] = useState([]);
-  const [score, setScore] = useState(0);
-  const rafRef = useRef(null);
+/* Ventanas */
+function WindowShell({ win, zIndex, onFocus, onClose, onMinimize, onMaximize, updateGeometry, isTop }) {
+  const dragControls = useDragControls();
+  const handlePointer = e => {
+    dragControls.start(e);
+    onFocus();
+  };
+  return (
+    <motion.div
+      style={{ left: win.x, top: win.y, width: win.w, height: win.h, zIndex: 100 + zIndex }}
+      className="absolute rounded-2xl border border-white/10 bg-white/10 backdrop-blur overflow-hidden"
+      drag
+      dragControls={dragControls}
+      dragListener={false}
+      onDragEnd={(e, info) =>
+        updateGeometry(win.uid, {
+          x: Math.max(0, info.point.x),
+          y: Math.max(0, info.point.y),
+        })
+      }
+      animate={{
+        boxShadow: isTop ? "0 12px 28px rgba(0,0,0,0.5)" : "0 4px 10px rgba(0,0,0,0.3)",
+      }}
+    >
+      <div
+        onPointerDown={handlePointer}
+        className="flex items-center justify-between px-3 py-2 border-b border-white/10 bg-white/5"
+      >
+        <div className="flex gap-2">
+          <button onClick={() => onClose(win.uid)} className="w-3 h-3 rounded-full bg-red-500" />
+          <button onClick={() => onMinimize(win.uid)} className="w-3 h-3 rounded-full bg-yellow-400" />
+          <button onClick={() => onMaximize(win.uid)} className="w-3 h-3 rounded-full bg-green-500" />
+        </div>
+        <div className="text-sm text-white/90">{win.title}</div>
+      </div>
+      <div className="p-3 h-[calc(100%-36px)] overflow-auto text-white/90">
+        {win.content}
+      </div>
+    </motion.div>
+  );
+}
 
-  useEffect(() => {
-    function step() {
-      setObs((o) => {
-        const next = o.map((x) => ({ ...x, x: x.x - 6 })).filter((x) => x.x > -40);
-        if (Math.random() < 0.04) next.push({ id: uid("o-"), x: 820, y: 20 + Math.random() * 260 });
-        return next;
-      });
-      setScore((s) => s + 1);
-      rafRef.current = requestAnimationFrame(step);
-    }
-    if (running) rafRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [running]);
+/* Taskbar */
+function Taskbar({ windows, theme, time, toggleTheme, onMenu, onRestore }) {
+  return (
+    <div className="absolute bottom-0 left-0 right-0 h-16 bg-black/30 backdrop-blur flex items-center justify-between px-6 border-t border-white/10">
+      <div className="flex gap-3">
+        <button onClick={onMenu} className="px-4 py-2 bg-white/10 rounded-xl">Inicio</button>
+        {windows.map(w => (
+          <button key={w.uid} onClick={() => onRestore(w.uid)} className="px-3 py-1 bg-white/10 rounded">
+            {w.title}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-3 text-white/80">
+        <button onClick={toggleTheme}>{theme === "dark" ? "🌞" : "🌙"}</button>
+        <span>{time}</span>
+      </div>
+    </div>
+  );
+}
 
-  useEffect(() => {
-    // collision detect
-    const id = setInterval(() => {
-      obs.forEach((o) => {
-        if (o.x < 80 && o.x > 40 && Math.abs(o.y - playerY) < 28) {
-          setRunning(false);
-          setObs([]);
-          setScore(0);
-        }
-      });
-    }, 80);
-    return () => clearInterval(id);
-  }, [obs, playerY]);
+/* -------------------- APPS -------------------- */
+function Docs({ files, setFiles }) {
+  const [active, setActive] = useState(files[0]?.id || null);
+  const editorRef = useRef();
+  const create = () => {
+    const f = { id: uid("f-"), name: `Doc-${files.length + 1}`, html: "<p>Nuevo documento</p>" };
+    const next = [f, ...files];
+    setFiles(next);
+    setActive(f.id);
+  };
+  const save = () => {
+    const html = editorRef.current.innerHTML;
+    setFiles(f => f.map(x => (x.id === active ? { ...x, html } : x)));
+  };
+  const f = files.find(x => x.id === active);
+  return (
+    <div className="flex h-full gap-3">
+      <aside className="w-48 bg-white/5 rounded-lg p-2">
+        <button onClick={create} className="w-full mb-2 bg-white/10 rounded p-1">Nuevo</button>
+        {files.map(x => (
+          <div key={x.id} onClick={() => setActive(x.id)} className={`text-sm cursor-pointer truncate ${x.id === active ? "font-semibold" : ""}`}>
+            {x.name}
+          </div>
+        ))}
+      </aside>
+      <main className="flex-1 bg-white/10 rounded p-3 overflow-auto">
+        <div
+          ref={editorRef}
+          contentEditable
+          className="min-h-[200px] outline-none"
+          dangerouslySetInnerHTML={{ __html: f?.html || "" }}
+          onInput={save}
+        />
+      </main>
+    </div>
+  );
+}
 
+function Paint() {
+  const ref = useRef();
+  const [color, setColor] = useState("#ffffff");
+  const [size, setSize] = useState(4);
   useEffect(() => {
-    // keyboard controls only when this window is top (focused)
-    function onKey(e) {
-      if (!__isTop) return;
-      if (e.key === "ArrowUp") setPlayerY((p) => Math.max(4, p - 28));
-      if (e.key === "ArrowDown") setPlayerY((p) => Math.min(320, p + 28));
-      if (e.key === " ") setRunning((r) => !r);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [__isTop]);
+    const c = ref.current, ctx = c.getContext("2d");
+    const resize = () => {
+      const { width, height } = c.getBoundingClientRect();
+      c.width = width * 2; c.height = height * 2; ctx.scale(2, 2);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+    };
+    resize(); window.addEventListener("resize", resize);
+    let draw = false;
+    const pos = e => ({ x: e.offsetX, y: e.offsetY });
+    c.onpointerdown = e => { draw = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+    c.onpointermove = e => { if (!draw) return; const p = pos(e); ctx.lineTo(p.x, p.y); ctx.strokeStyle = color; ctx.lineWidth = size; ctx.stroke(); };
+    window.onpointerup = () => (draw = false);
+    return () => window.removeEventListener("resize", resize);
+  }, [color, size]);
+  return (
+    <div className="h-full flex flex-col">
+      <div className="flex gap-3 mb-2">
+        <input type="color" value={color} onChange={e => setColor(e.target.value)} />
+        <input type="range" min="1" max="40" value={size} onChange={e => setSize(+e.target.value)} />
+      </div>
+      <canvas ref={ref} className="flex-1 bg-black/20 rounded cursor-crosshair" />
+    </div>
+  );
+}
+
+function BrowserSim() {
+  const [url, setUrl] = useState("https://ejemplo.com");
+  const [txt, setTxt] = useState("Simulador de navegador.");
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex gap-2 mb-2">
+        <input className="flex-1 bg-white/10 p-1 rounded" value={url} onChange={e => setUrl(e.target.value)} />
+        <button onClick={() => setTxt("Simulando " + url)} className="bg-white/10 px-2 rounded">Ir</button>
+      </div>
+      <div className="flex-1 bg-white/5 rounded p-3">{txt}</div>
+    </div>
+  );
+}
+
+function FileExplorer({ files, setFiles, openImage }) {
+  const upload = e => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const newFile = { id: uid("img-"), name: f.name, type: "img", dataUrl: reader.result };
+      setFiles(v => [newFile, ...v]);
+    };
+    reader.readAsDataURL(f    );
+  };
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex justify-between mb-3">
-        <div>AstroRun — evita obstáculos (↑↓), Space para iniciar</div>
-        <div className="flex gap-2"><div>Score: {score}</div><button onClick={()=>setRunning(r=>!r)} className="px-3 py-1 rounded bg-white/6">{running ? "Pausa" : "Jugar"}</button></div>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-white/80 font-semibold">Archivos</h3>
+        <input
+          type="file"
+          accept="image/*"
+          onChange={upload}
+          className="text-sm text-white/60"
+        />
       </div>
-      <div className="flex-1 relative bg-gradient-to-b from-sky-900 to-indigo-900 rounded-lg overflow-hidden" style={{height:340}}>
-        <div style={{position:'absolute', left:40, top:playerY, width:26, height:22, background:'#fff', borderRadius:6}} />
-        {obs.map(o=>(
-          <div key={o.id} style={{position:'absolute', left:o.x, top:o.y, width:22, height:22, background:'#ff6b6b', borderRadius:6}} />
+
+      <div className="grid grid-cols-4 gap-3 overflow-auto">
+        {files.map(f => (
+          <div
+            key={f.id}
+            onDoubleClick={() => f.type === "img" && openImage(f)}
+            className="flex flex-col items-center justify-center p-2 bg-white/5 rounded-lg hover:bg-white/10 cursor-pointer"
+          >
+            {f.type === "img" ? (
+              <img src={f.dataUrl} alt={f.name} className="w-16 h-16 object-cover rounded" />
+            ) : (
+              <div className="w-16 h-16 bg-white/10 rounded flex items-center justify-center text-xs">
+                DOC
+              </div>
+            )}
+            <span className="mt-1 text-xs text-white/70 truncate w-full text-center">{f.name}</span>
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-/* ---------- Minimal glyphs (inline SVG) ---------- */
+/* Visor de imágenes */
+function ImageViewer({ src, name }) {
+  return (
+    <div className="flex flex-col h-full items-center justify-center gap-2">
+      <img src={src} alt={name} className="max-h-[80%] rounded-lg border border-white/20" />
+      <p className="text-sm text-white/70">{name}</p>
+    </div>
+  );
+}
+
+/* Juego sencillo tipo AstroRun */
+function AstroRun() {
+  const [pos, setPos] = useState(200);
+  const [obs, setObs] = useState([]);
+  const [score, setScore] = useState(0);
+  const ref = useRef();
+
+  useEffect(() => {
+    const gen = setInterval(() => {
+      setObs(o => [...o, { id: uid("o-"), x: 700, y: Math.random() * 300 }]);
+    }, 1500);
+    return () => clearInterval(gen);
+  }, []);
+
+  useEffect(() => {
+    const move = e => {
+      if (e.key === "ArrowUp") setPos(p => Math.max(0, p - 30));
+      if (e.key === "ArrowDown") setPos(p => Math.min(360, p + 30));
+    };
+    window.addEventListener("keydown", move);
+    return () => window.removeEventListener("keydown", move);
+  }, []);
+
+  useEffect(() => {
+    const loop = setInterval(() => {
+      setObs(o =>
+        o
+          .map(x => ({ ...x, x: x.x - 6 }))
+          .filter(x => x.x > -30)
+      );
+      setScore(s => s + 1);
+    }, 50);
+    return () => clearInterval(loop);
+  }, []);
+
+  useEffect(() => {
+    const hit = obs.some(o => Math.abs(o.x - 50) < 30 && Math.abs(o.y - pos) < 30);
+    if (hit) {
+      alert(`☄️ Game Over - Puntuación: ${score}`);
+      setObs([]);
+      setScore(0);
+    }
+  }, [obs]);
+
+  return (
+    <div
+      ref={ref}
+      className="relative w-full h-full bg-gradient-to-b from-indigo-900 to-sky-800 rounded-lg overflow-hidden"
+    >
+      <div className="absolute left-10" style={{ top: pos }}>
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="#fff">
+          <path d="M12 2L15 8L22 9L17 14L18 21L12 18L6 21L7 14L2 9L9 8L12 2Z" />
+        </svg>
+      </div>
+      {obs.map(o => (
+        <div
+          key={o.id}
+          className="absolute bg-pink-500 rounded-full"
+          style={{ left: o.x, top: o.y, width: 20, height: 20 }}
+        />
+      ))}
+      <div className="absolute top-2 right-4 text-white/80 text-sm">
+        Puntos: {score}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- ICONOS SVG -------------------- */
 function glyphDoc() {
-  return <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" stroke="white" strokeOpacity="0.9" strokeWidth="1.2"/><path d="M7 8h10M7 12h10M7 16h6" stroke="white" strokeOpacity="0.9" strokeWidth="1.2" strokeLinecap="round"/></svg>;
+  return (
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+      <path d="M7 2h8l5 5v15a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" />
+    </svg>
+  );
 }
 function glyphPaint() {
-  return <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><circle cx="8" cy="8" r="2.2" stroke="white" strokeOpacity="0.9" strokeWidth="1.2"/><path d="M3 21c2-4 8-8 12-8 0 4-4 8-8 8-2 0-4 0-4 0z" stroke="white" strokeOpacity="0.9" strokeWidth="1.2" fill="white" fillOpacity="0.05"/></svg>;
+  return (
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+      <path d="M12 20h9" />
+      <path d="M12 4h9" />
+      <path d="M3 12h18" />
+    </svg>
+  );
 }
 function glyphGame() {
-  return <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="12" rx="2" stroke="white" strokeOpacity="0.9" strokeWidth="1.2"/><circle cx="9" cy="12" r="1.4" fill="white"/><path d="M15 11v2M13 12h2" stroke="white" strokeOpacity="0.9" strokeWidth="1.2" strokeLinecap="round"/></svg>;
+  return (
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M15 10l-4 4m0-4l4 4" />
+    </svg>
+  );
 }
 function glyphBrowser() {
-  return <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="2" stroke="white" strokeOpacity="0.9" strokeWidth="1.2"/><path d="M3 8h18" stroke="white" strokeOpacity="0.9" strokeWidth="1.2"/></svg>;
+  return (
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M2 12h20M12 2a15 15 0 0 1 0 20" />
+    </svg>
+  );
 }
 function glyphFolder() {
-  return <svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" stroke="white" strokeOpacity="0.9" strokeWidth="1.2" fill="white" fillOpacity="0.03"/></svg>;
+  return (
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+      <path d="M3 7h5l2 3h11v9H3z" />
+    </svg>
+  );
 }

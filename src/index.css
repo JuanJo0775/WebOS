@@ -2,9 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
-/* -------------------- VARIABLES & RESET -------------------- */
+/* -------------------- VARIABLES GLOBALES -------------------- */
 :root {
-  --bg-dark: transparent; /* antes era #0b0f1a, ahora transparente */
+  --bg-dark: #090d14;
+  --bg-light: #f5f5f7;
+  --fg-dark: #f5f5f7;
+  --fg-light: #0b0f1a;
   --glass: rgba(255, 255, 255, 0.06);
   --glass-border: rgba(255, 255, 255, 0.08);
   --accent: #7c3aed;
@@ -13,11 +16,25 @@
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace;
   font-size: 15px;
   line-height: 1.5;
-  color: rgba(255, 255, 255, 0.92);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.4s ease, color 0.4s ease;
 }
 
+/* -------------------- THEMES -------------------- */
+[data-theme="dark"],
+.dark {
+  background-color: var(--bg-dark);
+  color: var(--fg-dark);
+}
+
+[data-theme="light"],
+.light {
+  background-color: var(--bg-light);
+  color: var(--fg-light);
+}
+
+/* -------------------- RESET -------------------- */
 html,
 body {
   margin: 0;
@@ -25,28 +42,40 @@ body {
   height: 100%;
   width: 100%;
   overflow: hidden;
-  background: transparent !important; /* ✅ esto permite ver el fondo React */
+  background: var(--bg-dark);
+  color: var(--fg-dark);
 }
 
-/* -------------------- GENERALES -------------------- */
+#root {
+  position: relative;
+  z-index: 0;
+  background: transparent;
+}
+
+/* -------------------- ENLACES -------------------- */
 a {
   color: var(--accent-light);
   text-decoration: none;
+  transition: color 0.2s ease;
 }
 a:hover {
-  text-decoration: underline;
+  color: var(--accent);
 }
 
+/* -------------------- BOTONES -------------------- */
 button {
   cursor: pointer;
   transition: all 0.15s ease;
   font-family: inherit;
+  background: transparent;
+  border: none;
+  color: inherit;
 }
 button:hover {
   background-color: rgba(255, 255, 255, 0.12);
 }
 
-/* -------------------- UTILIDADES GLOBALES -------------------- */
+/* -------------------- GLASS EFFECT -------------------- */
 .glass {
   background-color: var(--glass);
   backdrop-filter: blur(16px);
@@ -54,6 +83,7 @@ button:hover {
   border-radius: 1rem;
 }
 
+/* -------------------- SCROLLBAR -------------------- */
 .scrollbar-thin::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -81,17 +111,11 @@ button:hover {
   animation: float 3s ease-in-out infinite;
 }
 
-/* -------------------- BACKGROUND GLOBAL -------------------- */
-/* Eliminamos el pseudo-elemento que cubría el viewport */
-body::before {
-  content: none !important;
-}
-
-/* -------------------- TEXTOS -------------------- */
+/* -------------------- TITULARES -------------------- */
 h1, h2, h3, h4, h5 {
   font-weight: 600;
   letter-spacing: -0.015em;
-  color: white;
+  color: inherit;
 }
 
 p {
@@ -108,26 +132,28 @@ p {
 
 /* -------------------- INPUTS Y TEXTAREAS -------------------- */
 input, textarea {
-  @apply bg-white/10 border border-white/10 rounded-md px-2 py-1 text-white text-sm outline-none;
+  @apply bg-white/10 border border-white/10 rounded-md px-2 py-1 text-white text-sm outline-none transition-colors;
 }
 input:focus, textarea:focus {
   @apply border-violet-400/60;
 }
 
-/* -------------------- DESKTOP & TASKBAR -------------------- */
+/* -------------------- DESKTOP -------------------- */
 .desktop-icon {
-  @apply flex flex-col items-center justify-center w-24 text-center cursor-pointer select-none;
+  @apply flex flex-col items-center justify-center w-24 text-center cursor-pointer select-none transition-transform;
 }
 .desktop-icon:hover svg {
-  @apply scale-105 transition-transform;
+  @apply scale-105;
 }
+
+/* -------------------- TASKBAR -------------------- */
 .taskbar {
   @apply fixed bottom-0 left-0 right-0 h-16 flex items-center justify-between px-4 bg-black/40 backdrop-blur-md border-t border-white/10;
 }
 
 /* -------------------- WINDOWS -------------------- */
 .window {
-  @apply absolute bg-white/10 backdrop-blur-md border border-white/10 rounded-2xl overflow-hidden shadow-lg;
+  @apply absolute bg-white/10 backdrop-blur-md border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all;
 }
 .window-header {
   @apply flex items-center justify-between px-3 py-2 border-b border-white/10 cursor-move bg-white/5;
@@ -136,7 +162,7 @@ input:focus, textarea:focus {
   @apply p-3 text-sm text-white/90 overflow-auto;
 }
 
-/* -------------------- EDITOR DOCS -------------------- */
+/* -------------------- DOCS -------------------- */
 .docs-sidebar {
   @apply w-56 p-2 bg-white/5 rounded-lg overflow-auto border border-white/10;
 }
@@ -150,11 +176,12 @@ input:focus, textarea:focus {
 }
 .paint-canvas {
   @apply w-full h-full rounded-lg border border-white/10 bg-black/20;
+  cursor: crosshair !important;
 }
 
 /* -------------------- GAME -------------------- */
 .game-container {
-  @apply relative bg-gradient-to-b from-indigo-900 to-sky-900 rounded-lg overflow-hidden;
+  @apply relative bg-gradient-to-b from-[#0b1220] to-[#1a2340] rounded-lg overflow-hidden;
 }
 
 /* -------------------- RESPONSIVE -------------------- */
@@ -163,17 +190,50 @@ input:focus, textarea:focus {
   .desktop-icon { width: 80px; }
 }
 
-/* --- DEBUG LAYERS: asegúrate de ver el fondo --- */
-#root {
-  position: relative;
-  z-index: 0;
-  background: transparent !important;
-}
-
+/* -------------------- CURSORES MACOS -------------------- */
 body {
-  background: #0b0f1a !important; /* fallback */
+  cursor: url('/cursor-dark.svg') 4 4, default;
 }
 
-div[class*="absolute"][class*="inset-0"] {
-  background-color: transparent !important;
+[data-theme="light"] body {
+  cursor: url('/cursor-light.svg') 4 4, default;
+}
+
+button:hover, a:hover {
+  cursor: url('/cursor-pointer.svg') 4 4, pointer;
+}
+
+textarea, input, [contenteditable="true"] {
+  cursor: url('/cursor-text.svg') 4 16, text;
+}
+
+.canvas-draw {
+  cursor: url('/cursor-crosshair.svg') 16 16, crosshair !important;
+}
+
+/* -------------------- MACOS WINDOW CONTROLS -------------------- */
+.macos-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.macos-btn {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(0,0,0,0.2);
+}
+.macos-btn.close { background: #ff5f57; }
+.macos-btn.min { background: #ffbd2e; }
+.macos-btn.max { background: #28ca41; }
+
+/* -------------------- FONDO SUAVE Y OSCURO -------------------- */
+body {
+  background: radial-gradient(circle at 30% 30%, #0d121f 0%, #0a0e18 50%, #070910 100%);
+  color: var(--fg-dark);
+  transition: background 0.5s ease, color 0.5s ease;
+}
+[data-theme="light"] body {
+  background: linear-gradient(135deg, #fafafa 0%, #dcdde1 100%);
+  color: var(--fg-light);
 }
